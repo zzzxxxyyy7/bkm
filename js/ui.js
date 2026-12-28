@@ -25,7 +25,44 @@
   let bagSwapSlotIdx = null;
   let bagLastEvoBanner = null;
   let bagFlashTarget = null; // 'power' | 'stat_<key>' | 'lv'
-  let battleSpeed = 1; // 1 | 2
+  let battleSpeed = (() => {
+    try { return localStorage.getItem('canglan_battle_speed_v1') === '2' ? 2 : 1; } catch (e) { return 1; }
+  })();
+  let lastPlayerHpPct = 100;
+  let lastEnemyHpPct = 100;
+  const imgCache = new Map();
+
+  function preloadImage(src) {
+    if (!src) return Promise.resolve();
+    if (imgCache.has(src)) return imgCache.get(src);
+    const p = new Promise(resolve => {
+      const img = new Image();
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      img.onload = finish;
+      img.onerror = finish;
+      img.src = src;
+      if (img.complete) finish();
+      setTimeout(finish, 1800);
+    });
+    imgCache.set(src, p);
+    return p;
+  }
+
+  function svgIcon(name, color = 'currentColor') {
+    const paths = {
+      spark: '<path d="M12 2l2.1 6.4L20.5 10l-6.4 2.1L12 18.5l-2.1-6.4L3.5 10l6.4-1.6L12 2z" fill="currentColor"/>',
+      crown: '<path d="M3 18L2 7l5.5 4.2L12 5l4.5 6.2L22 7l-1 11H3zm0 2h18v2H3v-2z" fill="currentColor"/>',
+      lock: '<path d="M17 10h-1V7a4 4 0 0 0-8 0v3H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2zm-7-3a2 2 0 1 1 4 0v3h-4V7z" fill="currentColor"/>',
+      sword: '<path d="M21 3l-2 6-8.5 8.5-2.1-2.1L16.9 7 21 3zM7.6 14.4l2 2-2.2 2.2 1.8 1.8-1.4 1.4-2.5-2.5-2.3 2.3-1.4-1.4 2.3-2.3-2.5-2.5 1.4-1.4 1.8 1.8 2.2-2.2z" fill="currentColor"/>',
+      bolt: '<path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/>',
+      warn: '<path d="M12 3L2 20h20L12 3zm1 14h-2v-2h2v2zm0-4h-2V9h2v4z" fill="currentColor"/>',
+      star: '<path d="M12 2l2.9 6.2L22 9.2l-5 4.8 1.2 7L12 17.6 5.8 21 7 14 2 9.2l7.1-1L12 2z" fill="currentColor"/>',
+      check: '<path d="M9.5 16.2L4.8 11.5l1.4-1.4 3.3 3.3 8.3-8.3 1.4 1.4-9.7 9.7z" fill="currentColor"/>',
+      trophy: '<path d="M6 3h12v2h3v3c0 2.6-1.8 4.8-4.3 5.4-.7 1.3-1.9 2.3-3.2 2.6V19h4v2H6.5v-2h4v-3c-1.3-.3-2.5-1.3-3.2-2.6C4.8 12.8 3 10.6 3 8V5h3V3zm0 4H5v1c0 1.4.8 2.7 2 3.2V7zm13 0h-1v4.2c1.2-.5 2-1.8 2-3.2V7z" fill="currentColor"/>',
+    };
+    return `<span class="svg-ico" style="color:${color};"><svg viewBox="0 0 24 24" aria-hidden="true">${paths[name] || paths.star}</svg></span>`;
+  }
 
   // 2D 探索场景实时状态
   let sceneActive = false;
@@ -56,6 +93,20 @@
     const b = sc.walkBounds;
     let nx = clamp(x, b.minX, b.maxX);
     let ny = clamp(y, b.minY, b.maxY);
+    if (Array.isArray(sc.walkAreas) && sc.walkAreas.length) {
+      const inside = sc.walkAreas.some(a => nx >= a.minX && nx <= a.maxX && ny >= a.minY && ny <= a.maxY);
+      if (!inside) {
+        let best = { x: nx, y: ny, d: Infinity };
+        sc.walkAreas.forEach(a => {
+          const cx = clamp(nx, a.minX, a.maxX);
+          const cy = clamp(ny, a.minY, a.maxY);
+          const d = Math.hypot(nx - cx, ny - cy);
+          if (d < best.d) best = { x: cx, y: cy, d };
+        });
+        nx = best.x;
+        ny = best.y;
+      }
+    }
     (sc.obstacles || []).forEach(obs => {
       if (obs.type === 'ellipse') {
         const dx = (nx - obs.x) / obs.rx;
@@ -92,6 +143,10 @@
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
   function isPointInObstacle(sc, x, y) {
+    if (Array.isArray(sc.walkAreas) && sc.walkAreas.length) {
+      const inArea = sc.walkAreas.some(a => x >= a.minX && x <= a.maxX && y >= a.minY && y <= a.maxY);
+      if (!inArea) return true;
+    }
     return (sc.obstacles || []).some(obs => {
       if (obs.type === 'ellipse') {
         return Math.hypot((x - obs.x) / obs.rx, (y - obs.y) / obs.ry) < 1.0;
@@ -204,6 +259,7 @@
     const hasSave = Engine.loadState();
     if (hasSave) {
       const st = Engine.getState();
+      visitedScenes = new Set(Array.isArray(st.visitedScenes) && st.visitedScenes.length ? st.visitedScenes : [st.currentSceneId || 'hub_avenue']);
       currentSceneId = SCENES[st.currentSceneId] ? st.currentSceneId : 'hub_avenue';
       currentRegionId = getScene(currentSceneId).regionId;
       const lead = st.team[0];
@@ -418,11 +474,11 @@
       const ring = bossEl.querySelector('.pedestal-ring');
       if (tag) {
         tag.className = `entity-tag boss-tag ${broken ? 'broken' : ''}`;
-        tag.textContent = locked
-          ? `🔒 ${sceneRegion.seal.name} (${Engine.getAllSealsCount()}/3)`
+        tag.innerHTML = locked
+          ? `${svgIcon('lock', '#dceeff')}<span>${sceneRegion.seal.name} (${Engine.getAllSealsCount()}/3)</span>`
           : broken
-            ? `✓ ${SPECIES[sceneRegion.seal.bossSpecies].name} · 已破封`
-            : `⚔ ${sceneRegion.seal.bossTitle} Lv.${sceneRegion.seal.lv}`;
+            ? `${svgIcon('check', '#c8ffe4')}<span>${SPECIES[sceneRegion.seal.bossSpecies].name} · 已破封</span>`
+            : `${svgIcon('sword', '#ffe29a')}<span>${sceneRegion.seal.bossTitle} Lv.${sceneRegion.seal.lv}</span>`;
       }
       if (ring) ring.className = `pedestal-ring ${locked ? 'locked' : ''}`;
     }
@@ -466,8 +522,9 @@
       e.stopPropagation();
       if (!sceneActive) return;
       SFX.click();
-      playerPos.tx = clamp(wildObj.x + (playerPos.x < wildObj.x ? -5 : 5), b.minX, b.maxX);
-      playerPos.ty = clamp(wildObj.y + 1, b.minY, b.maxY);
+      const tgt = resolveWalkTarget(sc, wildObj.x + (playerPos.x < wildObj.x ? -5 : 5), wildObj.y + 1);
+      playerPos.tx = tgt.x;
+      playerPos.ty = tgt.y;
       pendingInteract = { kind: 'wild', wildUid: wildObj.uid };
       showClickRipple(wildObj.x, wildObj.y);
     });
@@ -491,16 +548,20 @@
 
   function enterSceneWithVeil(sceneId, opts = {}) {
     if (sceneTransitioning) return;
+    const targetSc = getScene(sceneId);
     const veil = $('#scene-transition-veil');
     if (!veil || !sceneActive) { enterScene(sceneId, opts); return; }
     sceneTransitioning = true;
     veil.classList.add('show');
+    const preloadDone = preloadImage(targetSc.bg);
     setTimeout(() => {
-      enterScene(sceneId, opts);
-      setTimeout(() => {
-        veil.classList.remove('show');
-        sceneTransitioning = false;
-      }, 90);
+      preloadDone.then(() => {
+        enterScene(sceneId, opts);
+        setTimeout(() => {
+          veil.classList.remove('show');
+          sceneTransitioning = false;
+        }, 90);
+      });
     }, 170);
   }
 
@@ -522,9 +583,16 @@
     currentSceneId = sc.id;
     currentRegionId = reg.id;
     visitedScenes.add(sc.id);
-    Engine.getState().currentSceneId = sc.id;
-    Engine.getState().currentRegionId = reg.id;
+    const saveSt = Engine.getState();
+    saveSt.currentSceneId = sc.id;
+    saveSt.currentRegionId = reg.id;
+    saveSt.visitedScenes = Array.from(visitedScenes);
     Engine.saveState();
+    // 后台静默预加载相邻光门场景图片，保证切图零闪白
+    (sc.portals || []).forEach(pt => {
+      const nextSc = SCENES[pt.to];
+      if (nextSc?.bg) preloadImage(nextSc.bg);
+    });
     currentScene = sc;
     sceneRegion = reg;
     pendingInteract = null;
@@ -611,8 +679,9 @@
         bossEl.addEventListener('click', e => {
           e.stopPropagation();
           SFX.click();
-          playerPos.tx = clamp(sc.bossPos.x + (playerPos.x < sc.bossPos.x ? -11 : 11), sc.walkBounds.minX, sc.walkBounds.maxX);
-          playerPos.ty = clamp(sc.bossPos.y + 6, sc.walkBounds.minY, sc.walkBounds.maxY);
+          const tgt = resolveWalkTarget(sc, sc.bossPos.x + (playerPos.x < sc.bossPos.x ? -11 : 11), sc.bossPos.y + 6);
+          playerPos.tx = tgt.x;
+          playerPos.ty = tgt.y;
           pendingInteract = { kind: 'boss' };
           showClickRipple(sc.bossPos.x, sc.bossPos.y);
         });
@@ -676,7 +745,6 @@
     syncSceneHud();
     updateParallax(playerPos.x, playerPos.y);
     showScreen('screen-scene');
-    if (sceneActive) startSceneAmbient();
   }
 
   function startSceneLoop() {
@@ -763,8 +831,16 @@
       if (Math.abs(pdx) > 0.2) playerPos.facing = pdx >= 0 ? 1 : -1;
       puffTimer -= dt;
       if (puffTimer <= 0) {
-        puffTimer = 0.14;
-        stepPuffs.push({ x: playerPos.x / 100, y: (playerPos.y - 0.5) / 100, r: 4 + Math.random() * 4, life: 0.48, max: 0.48, vx: -playerPos.facing * 0.015 });
+        puffTimer = currentScene.fx?.waterFloor ? 0.18 : 0.14;
+        stepPuffs.push({
+          x: playerPos.x / 100,
+          y: (playerPos.y - 0.5) / 100,
+          r: currentScene.fx?.waterFloor ? 6 + Math.random() * 4 : 4 + Math.random() * 4,
+          life: currentScene.fx?.waterFloor ? 0.65 : 0.48,
+          max: currentScene.fx?.waterFloor ? 0.65 : 0.48,
+          vx: currentScene.fx?.waterFloor ? 0 : -playerPos.facing * 0.015,
+          isWater: !!currentScene.fx?.waterFloor,
+        });
       }
       updateParallax(playerPos.x, playerPos.y);
 
@@ -953,6 +1029,27 @@
           bCtx.restore();
         }
 
+        if (fx.bridge && fx.bridge.length) {
+          fx.bridge.forEach((st, idx) => {
+            const floatY = Math.sin(t * 0.002 + idx * 1.1) * 3.5;
+            const bx = (st.x / 100) * bw;
+            const by = (st.y / 100) * bh + floatY;
+            const rx = (st.rx / 100) * bw;
+            const ry = (st.ry / 100) * bh;
+            bCtx.save();
+            bCtx.fillStyle = 'rgba(120,90,220,0.22)';
+            bCtx.beginPath(); bCtx.ellipse(bx, by + 6, rx * 1.15, ry * 1.15, 0, 0, Math.PI * 2); bCtx.fill();
+            bCtx.fillStyle = 'rgba(84,102,138,0.88)';
+            bCtx.strokeStyle = 'rgba(176,220,255,0.85)';
+            bCtx.lineWidth = 2;
+            bCtx.beginPath(); bCtx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2); bCtx.fill(); bCtx.stroke();
+            bCtx.strokeStyle = 'rgba(255,220,120,0.68)';
+            bCtx.lineWidth = 1.2;
+            bCtx.beginPath(); bCtx.ellipse(bx, by, rx * 0.62, ry * 0.56, 0, 0, Math.PI * 2); bCtx.stroke();
+            bCtx.restore();
+          });
+        }
+
         if (fx.fountain) {
           const fxX = (fx.fountain.x / 100) * bw;
           const fxY = (fx.fountain.y / 100) * bh;
@@ -1048,20 +1145,29 @@
         }
       }
 
-      // 主角脚步尘烟
+      // 主角脚步尘烟 / 浅水涟漪
       for (let i = stepPuffs.length - 1; i >= 0; i--) {
         const pf = stepPuffs[i];
         pf.life -= dt;
         if (pf.life <= 0) { stepPuffs.splice(i, 1); continue; }
         pf.x += pf.vx * dt;
-        pf.y -= 0.015 * dt;
+        if (!pf.isWater) pf.y -= 0.015 * dt;
         const k = pf.life / pf.max;
         ctx.save();
-        ctx.globalAlpha = k * 0.52;
-        ctx.fillStyle = '#fff5dc';
-        ctx.beginPath();
-        ctx.arc(pf.x * w, pf.y * h, pf.r * (1.8 - k * 0.8), 0, Math.PI * 2);
-        ctx.fill();
+        if (pf.isWater) {
+          ctx.globalAlpha = k * 0.72;
+          ctx.strokeStyle = '#c8f6ff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(pf.x * w, pf.y * h, pf.r * (3.2 - k * 2.1), pf.r * (1.0 - k * 0.62), 0, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          ctx.globalAlpha = k * 0.52;
+          ctx.fillStyle = '#fff5dc';
+          ctx.beginPath();
+          ctx.arc(pf.x * w, pf.y * h, pf.r * (1.8 - k * 0.8), 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
 
@@ -1147,7 +1253,7 @@
             </div>
           </div>
           <div class="bag-tile">
-            <div class="bag-tile-ico">${evoSp ? `<img src="${evoSp.sprite}" alt="${evoSp.name}" />` : '👑'}</div>
+            <div class="bag-tile-ico">${evoSp ? `<img src="${evoSp.sprite}" alt="${evoSp.name}" />` : svgIcon('crown', '#ffe88a')}</div>
             <div>
               <div class="bag-tile-title">${evoSp ? `Lv.${sp.evolveLv} 进化` : '完全形态'}</div>
               <div class="bag-tile-desc">${evoSp ? `可进化为【${evoSp.name}】，解锁更强专属技！` : `${sp.rarity} · ${sp.desc}`}</div>
@@ -1421,6 +1527,9 @@
     currentBattle = battle;
     animating = false;
     activeCmdTab = 'skills';
+    const pInit = Engine.activePlayer(battle);
+    lastPlayerHpPct = Math.max(0, Math.min(100, (pInit.hp / calcStats(pInit).hp) * 100));
+    lastEnemyHpPct = 100;
     $('#battle-bg').src = (currentScene && currentScene.bg) || battle.region.arena;
     $('#b-log').innerHTML = '';
     $('#b-player-sprite').className = 'fighter-sprite player-sprite';
@@ -1453,13 +1562,41 @@
     setTimeout(() => el.remove(), 980);
   }
 
+  function spawnStageFlash() {
+    const stage = $('#battle-stage');
+    if (!stage) return;
+    const fl = document.createElement('div');
+    fl.className = 'stage-flash';
+    stage.appendChild(fl);
+    setTimeout(() => fl.remove(), 460);
+  }
+
   function spawnHitBurst(side, typeId) {
     const layer = $(side === 'player' ? '#b-player-fx' : '#b-enemy-fx');
+    const col = (TYPES[typeId] || TYPES.astral).color;
     const el = document.createElement('div');
-    el.className = 'hit-burst';
-    el.style.color = (TYPES[typeId] || TYPES.astral).color;
+    el.className = `hit-burst fx-${typeId || 'astral'}`;
+    el.style.color = col;
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 450);
+    setTimeout(() => el.remove(), 460);
+
+    const slash = document.createElement('div');
+    slash.className = 'hit-slash';
+    slash.style.color = col;
+    layer.appendChild(slash);
+    setTimeout(() => slash.remove(), 360);
+
+    for (let i = 0; i < 6; i++) {
+      const sp = document.createElement('div');
+      sp.className = 'fx-spark-dot';
+      sp.style.color = col;
+      const ang = (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.5;
+      const dist = 42 + Math.random() * 44;
+      sp.style.setProperty('--dx', `${(Math.cos(ang) * dist).toFixed(0)}px`);
+      sp.style.setProperty('--dy', `${(Math.sin(ang) * dist).toFixed(0)}px`);
+      layer.appendChild(sp);
+      setTimeout(() => sp.remove(), 480);
+    }
   }
 
   function showCenterBanner(text, cls = '') {
@@ -1508,7 +1645,7 @@
       const catText = intent.cat === 'phys' ? '物攻' : intent.cat === 'spec' ? '特攻' : '状态';
       const isHeavy = intent.cat !== 'stat' && (intent.power * (intent.hits || 1)) >= 78;
       intentEl.className = `intent-banner ${isHeavy ? 'heavy' : ''}`;
-      intentEl.innerHTML = `${isHeavy ? '⚠ 重击' : '敌方意图'}：<strong>${intent.name}</strong> ${intent.exclusive ? '<span class="sig-badge">★专属</span>' : ''} ${typePill(intent.type)} <span>${catText}</span>`;
+      intentEl.innerHTML = `${isHeavy ? `${svgIcon('warn', '#c42334')} 重击` : '敌方意图'}：<strong>${intent.name}</strong> ${intent.exclusive ? '<span class="sig-badge">★专属</span>' : ''} ${typePill(intent.type)} <span>${catText}</span>`;
     } else if (intent) {
       intentEl.className = 'intent-banner';
       intentEl.innerHTML = `野生倾向：${typePill(eSp.type)} ${intent.cat === 'stat' ? '蓄势辅助' : '准备攻击'}`;
@@ -1522,7 +1659,10 @@
         </div>
         <span class="info-chip" style="background:${apt.color};color:#fff;border:none;font-size:10px;">${p.aptitude}</span>
       </div>
-      <div class="hp-bar-outer"><div class="hp-bar-fill ${hpClass(pPct)}" style="width:${(pPct * 100).toFixed(1)}%"></div></div>
+      <div class="hp-bar-outer">
+        <div class="hp-bar-ghost" style="width:${Math.max(pPct * 100, lastPlayerHpPct).toFixed(1)}%"></div>
+        <div class="hp-bar-fill ${hpClass(pPct)}" style="width:${(pPct * 100).toFixed(1)}%"></div>
+      </div>
       <div class="hp-text"><span>HP ${p.hp} / ${pMax}</span><span>速度 ${Math.floor(calcStats(p).spe)}</span></div>
       <div class="badge-row">
         ${b.playerGuardTurns > 0 ? `<span class="mini-badge guard">护罩 ${b.playerGuardTurns}回合</span>` : ''}
@@ -1543,7 +1683,10 @@
           ${b.enemyPhaseName ? `<span class="phase-badge">${b.enemyPhaseName}</span>` : ''}
         </div>
       </div>
-      <div class="hp-bar-outer"><div class="hp-bar-fill ${hpClass(ePct)}" style="width:${(ePct * 100).toFixed(1)}%"></div></div>
+      <div class="hp-bar-outer">
+        <div class="hp-bar-ghost" style="width:${Math.max(ePct * 100, lastEnemyHpPct).toFixed(1)}%"></div>
+        <div class="hp-bar-fill ${hpClass(ePct)}" style="width:${(ePct * 100).toFixed(1)}%"></div>
+      </div>
       <div class="hp-text"><span>HP ${e.hp} / ${eMax}</span><span>${b.shield > 0 ? '护盾减伤 -45%' : b.enemyVulnTurns > 0 ? '易伤 +50%' : ''}</span></div>
       ${shieldHtml}
       <div class="badge-row">
@@ -1553,6 +1696,8 @@
       </div>
     `;
 
+    lastPlayerHpPct = pPct * 100;
+    lastEnemyHpPct = ePct * 100;
     $('#b-player-aura').className = 'unit-aura' + (b.playerGuardTurns > 0 ? ' guard-on' : '');
     $('#b-enemy-aura').className = 'unit-aura' + (b.enemyPhaseIdx === 1 ? ' phase-fire' : b.enemyGuardTurns > 0 ? ' guard-on' : '');
 
@@ -1580,6 +1725,7 @@
         if (eff >= 2) breakEst += hits;
         if (sk.shieldBreak) breakEst += sk.shieldBreak;
         if (pTrait?.id === 'flawSeeker') breakEst += 1;
+        breakEst = Math.min(b.shield, breakEst);
       }
       const effBadge = eff == null ? '' : eff >= 2 ? `<span class="skill-eff-badge eff-super">2× 克制${breakEst > 0 ? `·破${breakEst}盾` : ''}</span>` : breakEst > 0 ? `<span class="skill-eff-badge eff-super">破${breakEst}盾</span>` : eff <= 0.5 ? `<span class="skill-eff-badge eff-weak">0.5× 微弱</span>` : '';
       return `
@@ -1638,11 +1784,17 @@
       const it = ITEMS[id];
       const qty = st.bag[id] || 0;
       const noBossBall = it.cat === 'ball' && b.isBoss;
-      const canRevive = it.cat !== 'revive' || st.team.some(m => m.hp <= 0);
+      const faintedTarget = it.cat === 'revive' ? st.team.find(m => m.hp <= 0) : null;
+      const canRevive = it.cat !== 'revive' || !!faintedTarget;
+      const descText = noBossBall
+        ? '封印守卫/神兽不可直接投球捕捉'
+        : faintedTarget
+          ? `复活 ${SPECIES[faintedTarget.speciesId].name} 并回复 50% 生命`
+          : it.desc;
       return `
         <button class="item-btn" data-item="${id}" ${animating || b.over || b.forceSwitch || qty <= 0 || noBossBall || !canRevive ? 'disabled' : ''}>
           <div class="item-btn-head"><span>${it.name}</span><span>×${qty}</span></div>
-          <div class="item-btn-desc">${noBossBall ? '封印守卫/神兽不可直接投球捕捉' : it.desc}</div>
+          <div class="item-btn-desc">${descText}</div>
         </button>
       `;
     }).join('');
@@ -1695,15 +1847,18 @@
         SFX.shieldHit(); spawnFloat('enemy', `盾-${ev.amt}`, 'stage'); renderBattleAll(); await sleep(130);
       } else if (ev.type === 'SHIELD_BREAK') {
         SFX.shieldBreak(); showCenterBanner('晶盾碎裂 · 破盾！', 'break');
+        spawnStageFlash();
         stage.classList.add('stage-shake'); setTimeout(() => stage.classList.remove('stage-shake'), 420);
         appendLog(ev.text, 'hi'); renderBattleAll(); await sleep(600);
       } else if (ev.type === 'SHIELD_REGEN') {
         SFX.buff(); appendLog(ev.text, 'sys'); renderBattleAll(); await sleep(240);
       } else if (ev.type === 'PHASE_SHIFT') {
-        SFX.sealBreak(); showCenterBanner(`阶段转换 · ${ev.phaseName}`, 'phase');
+        SFX.sealBreak(); spawnStageFlash(); showCenterBanner(`阶段转换 · ${ev.phaseName}`, 'phase');
         appendLog(ev.text, 'hi'); renderBattleAll(); await sleep(840);
       } else if (ev.type === 'SWITCH') {
-        SFX.switchOut(); appendLog(`收回 ${ev.oldName}，换上 ${ev.newName}！`, 'pivot'); renderBattleAll(); await sleep(240);
+        SFX.switchOut(); appendLog(`收回 ${ev.oldName}，换上 ${ev.newName}！`, 'pivot'); renderBattleAll();
+        pSprite.classList.remove('anim-switch-in'); void pSprite.offsetWidth; pSprite.classList.add('anim-switch-in');
+        await sleep(280); pSprite.classList.remove('anim-switch-in');
       } else if (ev.type === 'STAGE') {
         spawnFloat(ev.side, ev.label, 'stage'); if (ev.delta < 0) SFX.debuff();
         appendLog(`${ev.side === 'player' ? '我方' : '敌方'} ${ev.label}`); renderBattleAll(); await sleep(200);
@@ -1766,13 +1921,13 @@
 
     let html = `<div class="result-hero">`;
     html += result === 'caught'
-      ? `<h3>✨ 成功捕捉 ${rewards.caughtName}！</h3><p style="color:var(--ink-soft);">已加入${rewards.where === 'team' ? '出战队伍' : '星灵仓库'}，打开【精灵背包】即可培养与配招。</p>`
-      : `<h3>🎉 战斗胜利！</h3>`;
+      ? `<h3>${svgIcon('spark', '#f5a623')} 成功捕捉 ${rewards.caughtName}！</h3><p style="color:var(--ink-soft);">已加入${rewards.where === 'team' ? '出战队伍' : '星灵仓库'}，打开【精灵背包】即可培养与配招。</p>`
+      : `<h3>${svgIcon('trophy', '#f5a623')} 战斗胜利！</h3>`;
     html += `<div class="reward-pills"><span class="reward-pill">星币 +${rewards.coins}</span><span class="reward-pill">经验 +${rewards.baseExp}（替补共享 55%）</span>${(rewards.drops || []).map(d => `<span class="reward-pill">${d}</span>`).join('')}</div>`;
 
     if (rewards.sealNewlyBroken && rewards.recruited) {
       const rec = rewards.recruited;
-      html += `<div class="seal-box" style="text-align:left;margin-top:12px;"><div class="seal-box-title">${rec.isMythic ? '🌟 神兽试炼通关！' : `⚡ 【${rewards.sealNewlyBroken}】已解除！`}</div><div class="seal-box-hint"><strong>${rec.name} (Lv.${rec.lv})</strong> 已认可你的实力，加入${rec.where === 'team' ? '出战队伍' : '星灵仓库'}！</div></div>`;
+      html += `<div class="seal-box" style="text-align:left;margin-top:12px;"><div class="seal-box-title">${rec.isMythic ? `${svgIcon('crown', '#e68c0f')} 神兽试炼通关！` : `${svgIcon('bolt', '#e68c0f')} 【${rewards.sealNewlyBroken}】已解除！`}</div><div class="seal-box-hint"><strong>${rec.name} (Lv.${rec.lv})</strong> 已认可你的实力，加入${rec.where === 'team' ? '出战队伍' : '星灵仓库'}！</div></div>`;
     }
     const evos = (rewards.growthEvents || []).filter(e => e.type === 'EVOLVE');
     const lvUps = (rewards.growthEvents || []).filter(e => e.type === 'LEVEL_UP');
@@ -1782,7 +1937,7 @@
     evos.forEach(ev => {
       SFX.evolve();
       const sp = SPECIES[ev.newSpeciesId];
-      html += `<div class="evo-showcase"><div style="text-align:left;"><div style="font-size:12px;color:#a36200;font-weight:800;">✨ 形态进化！</div><div style="font-size:19px;font-weight:900;">${ev.oldName} → ${ev.newName}</div></div><img src="${sp.sprite}" alt="${sp.name}" /></div>`;
+      html += `<div class="evo-showcase"><div style="text-align:left;"><div style="font-size:12px;color:#a36200;font-weight:800;">${svgIcon('spark', '#e68c0f')} 形态进化！</div><div style="font-size:19px;font-weight:900;">${ev.oldName} → ${ev.newName}</div></div><img src="${sp.sprite}" alt="${sp.name}" /></div>`;
     });
 
     html += `<div class="btn-row"><button id="res-back-scene" class="btn btn-primary btn-lg">返回当前场景</button></div></div>`;
@@ -1854,13 +2009,75 @@
     `);
   }
 
+  function findHabitatForSpecies(speciesId) {
+    const wildSc = Object.values(SCENES).find(s => s.kind === 'wild' && s.wild?.speciesId === speciesId);
+    if (wildSc) return { sceneId: wildSc.id, label: `${getRegion(wildSc.regionId).name} · ${wildSc.shortName} (Lv.${wildSc.wild.minLv}~${wildSc.wild.maxLv})` };
+    const sealReg = REGIONS.find(r => r.seal?.bossSpecies === speciesId);
+    if (sealReg) {
+      const sealSc = sealReg.sceneIds.map(id => SCENES[id]).find(s => s && s.kind === 'seal');
+      if (sealSc) return { sceneId: sealSc.id, label: `${sealReg.name} · ${sealSc.shortName}（封印守卫）`, requiresAllSeals: !!sealReg.seal.requiresAllSeals };
+    }
+    const prev = Object.values(SPECIES).find(s => s.evolveTo === speciesId);
+    if (prev) return { sceneId: null, label: `由【${prev.name}】在 Lv.${prev.evolveLv} 进化获得` };
+    return { sceneId: null, label: '未知栖息地' };
+  }
+
+  function openCodexDetail(speciesId) {
+    const sp = SPECIES[speciesId];
+    if (!sp) return;
+    const st = Engine.getState();
+    const trait = TRAITS[sp.trait];
+    const hab = findHabitatForSpecies(speciesId);
+    const sigs = sp.learnset.filter(l => SKILLS[l.skillId]?.exclusive).map(l => SKILLS[l.skillId]);
+    const statDefs = [['hp','生命'],['atk','物攻'],['def','物防'],['spa','特攻'],['spd','特防'],['spe','速度']];
+    const canJump = hab.sceneId && (!hab.requiresAllSeals || Engine.getAllSealsCount() >= 3);
+    openModal(`图鉴详情 · #${sp.dexNo} ${sp.name}`, `
+      <div class="codex-detail-hero">
+        <img src="${sp.sprite}" alt="${sp.name}" />
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+            <strong style="font-size:21px;">${sp.name}</strong>
+            ${typePill(sp.type)}
+            <span class="info-chip">${sp.rarity}</span>
+            ${st.caught[sp.id] ? `<span class="info-chip" style="background:#e3fcf0;color:#0e7a50;border-color:#8ee0b5;">已收集</span>` : ''}
+          </div>
+          <p style="margin:0 0 8px;font-size:12.5px;color:var(--ink-soft);line-height:1.5;">${sp.desc}</p>
+          <div style="font-size:12px;font-weight:800;color:var(--sky-deep);">特性「${trait.name}」：${trait.desc}</div>
+        </div>
+      </div>
+      <div class="codex-detail-stats">
+        ${statDefs.map(([k, lbl]) => `
+          <div class="codex-stat-line">
+            <span>${lbl}</span>
+            <strong style="color:var(--ink);">${sp.base[k]}</strong>
+            <div class="codex-stat-bar"><div class="codex-stat-fill" style="width:${Math.min(100, Math.round((sp.base[k] / 125) * 100))}%"></div></div>
+          </div>
+        `).join('')}
+      </div>
+      ${sigs.length ? `<div style="margin-bottom:12px;font-size:12px;font-weight:800;">专属技能：${sigs.map(sk => `<span class="sig-badge" style="margin-right:6px;">★ ${sk.name}</span>`).join('')}</div>` : ''}
+      <div class="codex-habitat-bar">
+        <span>栖息地：${hab.label}</span>
+        <div style="display:flex;gap:8px;">
+          <button id="codex-back-list" class="btn btn-xs btn-glass">返回图鉴</button>
+          ${canJump ? `<button id="codex-go-hab" class="btn btn-xs btn-sky">前往场景</button>` : ''}
+        </div>
+      </div>
+    `, { narrow: false });
+    $('#codex-back-list')?.addEventListener('click', () => { SFX.click(); openCodexModal(); });
+    $('#codex-go-hab')?.addEventListener('click', () => {
+      SFX.confirm();
+      closeModal();
+      enterSceneWithVeil(hab.sceneId);
+    });
+  }
+
   function openCodexModal() {
     const st = Engine.getState();
     const list = Object.values(SPECIES);
     const cards = list.map(sp => {
       const seen = !!st.seen[sp.id], caught = !!st.caught[sp.id];
       return `
-        <div class="codex-card ${caught ? 'caught' : seen ? '' : 'unseen'}">
+        <div class="codex-card ${caught ? 'caught' : seen ? '' : 'unseen'} ${seen ? 'inspectable' : ''}" data-codex="${seen ? sp.id : ''}" title="${seen ? '点击查看种族详情与栖息地' : '尚未遭遇'}">
           <img src="${sp.sprite}" alt="${sp.name}" />
           <div class="codex-name">${seen ? sp.name : '？？？'}</div>
           <div class="codex-sub">${seen ? `#${sp.dexNo} · ${TYPES[sp.type].name}` : '尚未遭遇'}${caught ? ' ✓' : ''}</div>
@@ -1877,6 +2094,10 @@
       </div>
       <div class="codex-grid">${cards}</div>
     `);
+    $$('#modal-body [data-codex]').forEach(card => {
+      if (!card.dataset.codex) return;
+      card.addEventListener('click', () => { SFX.click(); openCodexDetail(card.dataset.codex); });
+    });
     $('#btn-reset-save')?.addEventListener('click', () => {
       if (confirm('确定清空本地存档并重新开始冒险吗？')) {
         Engine.resetSave(); closeModal(); showScreen('screen-title'); renderTitle();
@@ -1957,10 +2178,19 @@
     $('#dock-chart').addEventListener('click', e => { e.stopPropagation(); SFX.click(); openChartModal(); });
 
     const syncMuteButtons = m => { $('#btn-mute').textContent = m ? '静' : '声'; $('#sc-btn-mute').textContent = m ? '静' : '声'; };
+    syncMuteButtons(SFX.isMuted());
     $('#btn-mute').addEventListener('click', () => syncMuteButtons(SFX.toggleMute()));
     $('#sc-btn-mute').addEventListener('click', e => { e.stopPropagation(); syncMuteButtons(SFX.toggleMute()); });
 
-    // 精灵背包 & 通用弹窗关闭（支持 Esc 关闭）
+    const syncSpeedButton = () => {
+      const btn = $('#b-btn-speed');
+      if (!btn) return;
+      btn.textContent = `${battleSpeed}× 速度`;
+      btn.classList.toggle('btn-speed-on', battleSpeed === 2);
+    };
+    syncSpeedButton();
+
+    // 精灵背包 & 通用弹窗 & 地图抽屉关闭（支持 Esc）
     $('#bag-close').addEventListener('click', () => { SFX.click(); closeSpriteBag(); });
     $('#bag-overlay').addEventListener('click', e => { if (e.target === $('#bag-overlay')) { SFX.click(); closeSpriteBag(); } });
 
@@ -1972,15 +2202,19 @@
       if (e.key === 'Escape') {
         if (!$('#bag-overlay').classList.contains('hidden')) { SFX.click(); closeSpriteBag(); }
         else if (!$('#modal-overlay').classList.contains('hidden') && !$('#modal-close').classList.contains('hidden')) { SFX.click(); closeModal(); }
+        else if ($('#screen-map').classList.contains('active')) {
+          SFX.click();
+          if (mapDrawerRegionId) { mapDrawerRegionId = null; renderWorldMap(); }
+          else { enterScene(currentSceneId, { keepPos: true }); }
+        }
       }
     });
 
     $('#b-btn-speed').addEventListener('click', () => {
       SFX.click();
       battleSpeed = battleSpeed === 1 ? 2 : 1;
-      const btn = $('#b-btn-speed');
-      btn.textContent = `${battleSpeed}× 速度`;
-      btn.classList.toggle('btn-speed-on', battleSpeed === 2);
+      try { localStorage.setItem('canglan_battle_speed_v1', String(battleSpeed)); } catch (e) {}
+      syncSpeedButton();
     });
 
     $('#b-btn-chart').addEventListener('click', () => { SFX.click(); openChartModal(); });

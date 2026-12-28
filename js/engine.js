@@ -80,6 +80,7 @@ window.GameEngine = (() => {
       coins: 220,
       currentRegionId: 'hub',
       currentSceneId: 'hub_avenue',
+      visitedScenes: ['hub_avenue'],
       bag: {
         potion_s: 4,
         potion_l: 1,
@@ -134,6 +135,9 @@ window.GameEngine = (() => {
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.team)) return false;
       state = { ...createDefaultState(), ...parsed };
+      state.visitedScenes = Array.isArray(parsed.visitedScenes) && parsed.visitedScenes.length
+        ? Array.from(new Set(parsed.visitedScenes))
+        : [state.currentSceneId || 'hub_avenue'];
       state.bag = { ...createDefaultState().bag, ...(parsed.bag || {}) };
       state.sealsBroken = { ...createDefaultState().sealsBroken, ...(parsed.sealsBroken || {}) };
       state.stats = { ...createDefaultState().stats, ...(parsed.stats || {}) };
@@ -383,12 +387,13 @@ window.GameEngine = (() => {
   function buyItem(itemId, qty = 1) {
     const item = ITEMS[itemId];
     if (!item) return { ok: false, msg: '未知道具' };
-    const cost = item.price * qty;
+    const n = Math.max(1, Math.floor(Number(qty) || 1));
+    const cost = item.price * n;
     if (state.coins < cost) return { ok: false, msg: '星币不足！' };
     state.coins -= cost;
-    state.bag[itemId] = (state.bag[itemId] || 0) + qty;
+    state.bag[itemId] = (state.bag[itemId] || 0) + n;
     saveState();
-    return { ok: true, msg: `购入 ${item.name} ×${qty}` };
+    return { ok: true, msg: `购入 ${item.name} ×${n}` };
   }
 
   function addCapturedSprite(sprite) {
@@ -590,7 +595,7 @@ window.GameEngine = (() => {
       if (pPosBuffs >= 3 && dispels.length && Math.random() < 0.65) {
         return SKILLS[dispels[0]];
       }
-      // 每第 3 回合预告高伤重击 -> 完美联防窗口！
+      // 每第 3 回合预告高伤重击 -> 观察意图并切换抗性精灵承伤
       if (b.bossTurnCounter % 3 === 0 && heavy) {
         return SKILLS[heavy];
       }

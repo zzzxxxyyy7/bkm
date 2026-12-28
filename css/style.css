@@ -642,11 +642,22 @@ html, body {
   border: 1px solid rgba(30,42,68,0.12);
   position: relative;
 }
+.hp-bar-ghost {
+  position: absolute;
+  inset: 0 auto 0 0;
+  height: 100%;
+  background: linear-gradient(90deg, rgba(255, 224, 150, 0.92), rgba(255, 130, 120, 0.92));
+  border-radius: 999px;
+  transition: width 0.65s cubic-bezier(.22,.6,.35,1) 0.14s;
+  z-index: 1;
+}
 .hp-bar-fill {
+  position: relative;
   height: 100%;
   background: linear-gradient(90deg, #3ee090, #16a866);
-  transition: width 0.36s cubic-bezier(.22,.85,.35,1);
+  transition: width 0.28s cubic-bezier(.22,.85,.35,1);
   border-radius: 999px;
+  z-index: 2;
 }
 .hp-bar-fill.mid { background: linear-gradient(90deg, #ffd84d, #ee9a10); }
 .hp-bar-fill.low { background: linear-gradient(90deg, #ff7b61, #e03443); }
@@ -758,12 +769,6 @@ html, body {
   background: radial-gradient(circle, rgba(255, 118, 56, 0.32) 0%, rgba(255, 180, 60, 0.08) 60%, transparent 76%);
   animation: auraPulse 1.6s ease-in-out infinite;
 }
-.unit-aura.pivot-on {
-  opacity: 1;
-  background: radial-gradient(circle, rgba(255, 214, 70, 0.28) 0%, transparent 72%);
-  border: 2px dashed rgba(255, 214, 70, 0.72);
-  animation: auraPulse 1.4s ease-in-out infinite;
-}
 @keyframes auraPulse {
   0%, 100% { transform: scale(0.96); }
   50% { transform: scale(1.06); }
@@ -816,6 +821,24 @@ html, body {
   60% { transform: scaleX(-1) translateX(10px); }
 }
 .anim-faint { opacity: 0 !important; transform: translateY(34px) scale(0.7) !important; transition: all 0.45s ease !important; }
+.anim-switch-in { animation: switchInPop 0.34s cubic-bezier(.2,.9,.3,1.2) !important; }
+@keyframes switchInPop {
+  0% { opacity: 0.2; transform: scale(0.45) translateY(20px); filter: brightness(1.8); }
+  100% { opacity: 1; transform: scale(1) translateY(0); filter: brightness(1); }
+}
+.stage-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  opacity: 0;
+  background: radial-gradient(circle at 50% 45%, rgba(255,255,255,0.85), rgba(255, 180, 80, 0.45) 45%, transparent 75%);
+  animation: stageFlashAnim 0.45s ease-out forwards;
+}
+@keyframes stageFlashAnim {
+  0% { opacity: 0.92; }
+  100% { opacity: 0; }
+}
 
 .stage-shake { animation: screenShake 0.38s ease; }
 @keyframes screenShake {
@@ -832,17 +855,54 @@ html, body {
   position: absolute;
   left: 50%;
   top: 48%;
-  width: 110px;
-  height: 110px;
+  width: 118px;
+  height: 118px;
   border-radius: 50%;
   transform: translate(-50%, -50%) scale(0.2);
   border: 6px solid currentColor;
-  background: radial-gradient(circle, rgba(255,255,255,0.9) 0%, currentColor 42%, transparent 72%);
-  animation: burstOut 0.42s ease-out forwards;
+  background: radial-gradient(circle, rgba(255,255,255,0.92) 0%, currentColor 42%, transparent 72%);
+  animation: burstOut 0.44s ease-out forwards;
+}
+.hit-burst.fx-fire { box-shadow: 0 0 36px rgba(255, 110, 42, 0.85); }
+.hit-burst.fx-water { border-style: double; border-width: 8px; box-shadow: 0 0 28px rgba(46, 178, 255, 0.85); }
+.hit-burst.fx-electric { border-radius: 18%; transform: translate(-50%, -50%) rotate(45deg) scale(0.2); box-shadow: 0 0 36px rgba(255, 224, 72, 0.95); }
+.hit-burst.fx-dark { border-color: #9b72ff; background: radial-gradient(circle, #1d0c40 0%, rgba(124,92,255,0.75) 52%, transparent 76%); }
+.hit-burst.fx-astral { border-width: 4px; box-shadow: 0 0 42px rgba(232, 93, 184, 0.9), inset 0 0 24px rgba(255,255,255,0.9); }
+.hit-slash {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 170px;
+  height: 14px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, #ffffff 48%, currentColor 76%, transparent 100%);
+  box-shadow: 0 0 18px currentColor;
+  transform: translate(-50%, -50%) rotate(-32deg) scaleX(0.2);
+  animation: slashAnim 0.34s ease-out forwards;
+}
+@keyframes slashAnim {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-32deg) scaleX(0.15); }
+  40% { opacity: 1; transform: translate(-50%, -50%) rotate(-32deg) scaleX(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -50%) rotate(-32deg) scaleX(1.35); }
+}
+.fx-spark-dot {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 10px currentColor;
+  animation: sparkFly 0.46s ease-out forwards;
+}
+@keyframes sparkFly {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, 0px))) scale(0.2); }
 }
 @keyframes burstOut {
   0% { transform: translate(-50%, -50%) scale(0.2); opacity: 1; }
-  100% { transform: translate(-50%, -50%) scale(1.75); opacity: 0; }
+  100% { transform: translate(-50%, -50%) scale(1.78); opacity: 0; }
 }
 
 .float-pop {
@@ -991,15 +1051,6 @@ html, body {
   border-color: transparent;
 }
 .cmd-tab.cmd-flee { margin-left: auto; background: #fff0f0; color: #b52a32; border-color: rgba(215, 65, 72, 0.22); }
-.pivot-tip-dot {
-  margin-left: 4px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: #22c584;
-  color: #fff;
-  font-size: 10px;
-  animation: pulseBorder 1.5s infinite;
-}
 
 .cmd-panel { display: none; flex: 1; overflow-y: auto; }
 .cmd-panel.active { display: grid; }
@@ -1061,18 +1112,10 @@ html, body {
   color: var(--ink);
 }
 .switch-card:hover:not(:disabled) { border-color: var(--sky); transform: translateY(-1px); }
-.switch-card.pivot-good {
-  background: #ebfcf5;
-  border-color: #29c782;
-  box-shadow: 0 0 0 2px rgba(41, 199, 130, 0.22);
-}
-.switch-card.pivot-danger { background: #fff5f5; border-color: rgba(235, 87, 87, 0.35); }
 .switch-card:disabled { opacity: 0.48; cursor: not-allowed; }
 .switch-card img { width: 42px; height: 42px; object-fit: contain; flex-shrink: 0; }
 .switch-meta { flex: 1; min-width: 0; }
 .switch-name { font-size: 12px; font-weight: 900; display: flex; align-items: center; gap: 4px; }
-.switch-pivot-tag { font-size: 10px; font-weight: 800; color: #0a7d50; }
-.switch-pivot-tag.warn { color: #b82c36; }
 
 #b-tab-items {
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1239,7 +1282,19 @@ html, body {
   text-align: center;
   background: #f4f8ff;
   border: 1.5px solid rgba(30,56,108,0.08);
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
+.codex-card.inspectable { cursor: pointer; }
+.codex-card.inspectable:hover { transform: translateY(-3px); border-color: var(--sky); box-shadow: 0 6px 16px rgba(46, 128, 220, 0.2); }
+.codex-detail-hero { display: flex; gap: 18px; align-items: center; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #edf6ff, #f6f0ff); border: 1.5px solid rgba(46,128,220,0.16); margin-bottom: 12px; }
+.codex-detail-hero img { width: 132px; height: 132px; object-fit: contain; filter: drop-shadow(0 8px 14px rgba(18,38,84,0.22)); }
+.codex-detail-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; margin-bottom: 12px; }
+.codex-stat-line { display: grid; grid-template-columns: 38px 34px 1fr; align-items: center; gap: 6px; font-size: 12px; font-weight: 800; color: var(--ink-soft); }
+.codex-stat-bar { height: 8px; border-radius: 999px; background: #dfe8f6; overflow: hidden; }
+.codex-stat-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #43bcff, #6b72ff); }
+.codex-habitat-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 12px; background: #f2f7ff; border: 1px solid rgba(46,120,210,0.16); font-size: 12.5px; font-weight: 800; }
+.svg-ico { display: inline-flex; align-items: center; justify-content: center; width: 1.15em; height: 1.15em; vertical-align: -0.18em; flex-shrink: 0; }
+.svg-ico svg { width: 100%; height: 100%; display: block; }
 .codex-card img { width: 78px; height: 78px; object-fit: contain; }
 .codex-card.unseen img { filter: brightness(0) opacity(0.18); }
 .codex-card.caught { background: #ecfcf4; border-color: #8ee0b5; }
@@ -1467,16 +1522,6 @@ html, body {
   pointer-events: none;
 }
 /* ===== 2.5D 透视层、视差光效与场景转场 ===== */
-.scene-bg {
-  position: absolute;
-  inset: -2%;
-  width: 104%;
-  height: 104%;
-  object-fit: cover;
-  transform: translate3d(var(--par-x, 0px), var(--par-y, 0px), 0);
-  transition: transform 0.25s ease-out;
-  will-change: transform;
-}
 .scene-fx-back {
   position: absolute;
   inset: 0;

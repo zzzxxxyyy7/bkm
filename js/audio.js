@@ -3,7 +3,9 @@
  * ============================================================================ */
 window.SoundFX = (() => {
   let ctx = null;
-  let muted = false;
+  let muted = (() => {
+    try { return localStorage.getItem('canglan_muted_v1') === '1'; } catch (e) { return false; }
+  })();
 
   function ensureCtx() {
     if (muted) return null;
@@ -71,6 +73,7 @@ window.SoundFX = (() => {
     },
     toggleMute() {
       muted = !muted;
+      try { localStorage.setItem('canglan_muted_v1', muted ? '1' : '0'); } catch (e) {}
       if (!muted) this.click();
       return muted;
     },
@@ -118,12 +121,6 @@ window.SoundFX = (() => {
     switchOut() {
       tone(520, 0.09, 'sine', 0.07, 0, 260);
       tone(300, 0.11, 'triangle', 0.07, 0.06, 660);
-    },
-    perfectPivot() {
-      // 完美联防：清脆护盾钟声
-      tone(659.25, 0.22, 'triangle', 0.11, 0);
-      tone(987.77, 0.28, 'sine', 0.12, 0.05);
-      tone(1318.5, 0.36, 'sine', 0.1, 0.11);
     },
     shieldHit() {
       tone(1200, 0.08, 'triangle', 0.09, 0, 620);
