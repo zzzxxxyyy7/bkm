@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>星澜誓约 · 苍澜星</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 全屏星尘背景层 -->
+  <canvas id="bg-stars" class="bg-stars"></canvas>
+
+  <!-- 全局轻提示 Toast -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <!-- ========== 界面 1：标题与初始星灵选择 ========== -->
+  <section id="screen-title" class="screen screen-title active">
+    <div class="title-backdrop"></div>
+    <div class="title-content">
+      <div class="title-badge">单机回合制星灵 RPG · 苍澜星篇</div>
+      <h1 class="game-logo">星澜誓约</h1>
+      <p class="game-subtitle">漫步苍澜星 2D 场景 · 专属技能配招 · 联防破盾 · 收集养成</p>
+
+      <!-- 有存档时显示继续卡片 -->
+      <div id="continue-panel" class="continue-panel hidden">
+        <div id="continue-summary" class="continue-summary"></div>
+        <div class="btn-row">
+          <button id="btn-continue" class="btn btn-primary btn-lg">继续冒险</button>
+          <button id="btn-show-new" class="btn btn-ghost">重新开局</button>
+        </div>
+      </div>
+
+      <!-- 新游戏：御三家选择 -->
+      <div id="starter-panel" class="starter-panel">
+        <div class="section-hint">选择你的第一位契约星灵（含专属技能 · Lv.14 形态进化 · 附赠 1 位联防伙伴）</div>
+        <div id="starter-grid" class="starter-grid"></div>
+        <div class="btn-row">
+          <button id="btn-start-game" class="btn btn-primary btn-lg" disabled>缔结契约 · 启程</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 界面 2：奥奇风浮空世界大地图 ========== -->
+  <section id="screen-map" class="screen screen-map">
+    <header class="top-hud">
+      <div class="hud-left">
+        <div class="hud-brand">
+          <span class="brand-star">✦</span>
+          <span class="brand-name">苍澜星 · 大地图</span>
+        </div>
+        <div class="seal-tracker" title="解除三大区域封印后开启苍穹祭坛神兽试炼">
+          <span class="tracker-label">星球封印</span>
+          <span id="hud-seal-fire" class="seal-gem" data-seal="seal_fire">炎</span>
+          <span id="hud-seal-water" class="seal-gem" data-seal="seal_water">渊</span>
+          <span id="hud-seal-electric" class="seal-gem" data-seal="seal_electric">霆</span>
+          <span id="hud-seal-count" class="tracker-count">0/3</span>
+        </div>
+        <div class="coin-pill">
+          <span class="coin-icon">◈</span>
+          <span id="hud-coins">0</span>
+        </div>
+      </div>
+      <div class="hud-actions">
+        <button id="btn-back-scene" class="btn btn-pill btn-sky">返回当前场景</button>
+        <button id="btn-mute" class="btn btn-pill btn-icon" title="切换音效">声</button>
+      </div>
+    </header>
+
+    <main class="aoqi-map-stage">
+      <div class="aoqi-map-frame">
+        <img src="assets/map_aoqi.png" alt="苍澜星浮空大地图" class="planet-map-img" />
+        <div class="map-cloud-shine"></div>
+        <div id="map-pins" class="map-pins"></div>
+        <aside id="map-region-drawer" class="map-region-drawer glass-panel hidden"></aside>
+        <div class="map-hint-pill">点击大地区查看其全部互通场景（每个野外场景仅栖息 1 种专属精灵）</div>
+      </div>
+    </main>
+  </section>
+
+  <!-- ========== 界面 3：可走动 2D 互动场景 ========== -->
+  <section id="screen-scene" class="screen screen-scene">
+    <div id="scene-world" class="scene-world">
+      <img id="scene-bg" class="scene-bg" src="assets/arena_meadow.png" alt="当前场景" />
+      <canvas id="scene-fx-back" class="scene-fx-back"></canvas>
+      <div class="scene-vignette"></div>
+      <canvas id="scene-ambient" class="scene-ambient"></canvas>
+      <div id="scene-transition-veil" class="scene-transition-veil"></div>
+
+      <!-- 顶部简洁区域标题条 + 同大地区子场景连通路径 -->
+      <div class="scene-topbar">
+        <div class="scene-loc-stack">
+          <div class="scene-location-pill">
+            <span class="loc-dot" id="scene-loc-dot"></span>
+            <div>
+              <div id="scene-loc-name" class="loc-name">星澜大道</div>
+              <div id="scene-loc-sub" class="loc-sub">主城中心 · 点击地面走动</div>
+            </div>
+          </div>
+          <div id="scene-route-bar" class="scene-route-bar"></div>
+        </div>
+        <div class="scene-top-right">
+          <div class="seal-tracker">
+            <span class="tracker-label">封印</span>
+            <span id="sc-seal-fire" class="seal-gem" data-seal="seal_fire">炎</span>
+            <span id="sc-seal-water" class="seal-gem" data-seal="seal_water">渊</span>
+            <span id="sc-seal-electric" class="seal-gem" data-seal="seal_electric">霆</span>
+          </div>
+          <div class="coin-pill"><span class="coin-icon">◈</span><span id="sc-coins">0</span></div>
+          <button id="sc-btn-mute" class="btn btn-pill btn-icon" title="切换音效">声</button>
+        </div>
+      </div>
+
+      <!-- 鼠标地面悬停目标环 & 点击地面波纹 -->
+      <div id="scene-hover-ring" class="scene-hover-ring hidden"></div>
+      <div id="scene-click-ripple" class="scene-click-ripple hidden"></div>
+
+      <!-- 2D 场景实体层（星泉 / 商亭 / 封印Boss台 / 移动野生精灵 / 跟随首发星灵 / 主角） -->
+      <div id="scene-entities" class="scene-entities"></div>
+
+      <!-- 精简底部快捷入口（星泉/商店/训练馆/图鉴回归主城建筑交互！） -->
+      <div class="aoqi-dock">
+        <button id="dock-map" class="dock-btn dock-map" title="打开苍澜星大地图">
+          <span class="dock-ico">图</span>
+          <span class="dock-txt">地图</span>
+        </button>
+        <button id="dock-bag" class="dock-btn dock-pet" title="打开精灵背包">
+          <span class="dock-ico">灵</span>
+          <span class="dock-txt">精灵</span>
+        </button>
+        <button id="dock-chart" class="dock-btn dock-chart" title="属性克制表">
+          <span class="dock-ico">克</span>
+          <span class="dock-txt">克制</span>
+        </button>
+      </div>
+
+      <!-- 一行清爽当前目标 -->
+      <div id="scene-goal-pill" class="scene-tip-bar">目标：前往东侧星穹商业街出城</div>
+    </div>
+  </section>
+
+  <!-- ========== 界面 4：战斗舞台 ========== -->
+  <section id="screen-battle" class="screen screen-battle">
+    <div id="battle-stage" class="battle-stage">
+      <img id="battle-bg" class="battle-bg" src="assets/arena_meadow.png" alt="战斗舞台" />
+      <div class="battle-vignette"></div>
+
+      <div class="battle-topbar">
+        <div class="battle-turn-pill">第 <span id="b-turn">1</span> 回合</div>
+        <div id="b-intent-banner" class="intent-banner"></div>
+        <div style="display:flex;gap:8px;">
+          <button id="b-btn-speed" class="btn btn-xs btn-glass">1× 速度</button>
+          <button id="b-btn-chart" class="btn btn-xs btn-glass">克制表</button>
+        </div>
+      </div>
+
+      <div id="b-player-hud" class="unit-hud player-hud glass-panel"></div>
+      <div id="b-enemy-hud" class="unit-hud enemy-hud glass-panel"></div>
+
+      <div class="fighter-slot player-slot">
+        <div class="ground-shadow"></div>
+        <div id="b-player-aura" class="unit-aura"></div>
+        <img id="b-player-sprite" class="fighter-sprite player-sprite" alt="我方星灵" />
+        <div id="b-player-fx" class="fx-layer"></div>
+      </div>
+
+      <div class="fighter-slot enemy-slot">
+        <div class="ground-shadow"></div>
+        <div id="b-enemy-aura" class="unit-aura"></div>
+        <img id="b-enemy-sprite" class="fighter-sprite enemy-sprite" alt="敌方星灵" />
+        <div id="b-enemy-fx" class="fx-layer"></div>
+      </div>
+
+      <div id="b-banner" class="battle-center-banner hidden"></div>
+      <div id="b-catch-ball" class="catch-ball hidden"></div>
+    </div>
+
+    <div class="battle-console">
+      <div class="battle-log-wrap glass-panel">
+        <div class="log-title">战况播报</div>
+        <div id="b-log" class="battle-log"></div>
+      </div>
+
+      <div class="battle-commands glass-panel">
+        <div class="cmd-tabs">
+          <button class="cmd-tab active" data-tab="skills">技能指令</button>
+          <button class="cmd-tab" data-tab="switch">替换精灵</button>
+          <button class="cmd-tab" data-tab="items">道具 · 捕捉</button>
+          <button id="b-btn-flee" class="cmd-tab cmd-flee">撤退</button>
+        </div>
+
+        <div id="b-tab-skills" class="cmd-panel active"></div>
+        <div id="b-tab-switch" class="cmd-panel"></div>
+        <div id="b-tab-items" class="cmd-panel"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========== 专属弹窗：图一风格「精灵背包」 ========== -->
+  <div id="bag-overlay" class="bag-overlay hidden">
+    <div id="bag-shell" class="aoqi-bag-shell">
+      <button id="bag-close" class="aoqi-bag-close" aria-label="关闭精灵背包">×</button>
+      <div id="bag-content" class="aoqi-bag-content"></div>
+    </div>
+  </div>
+
+  <!-- ========== 通用弹窗容器（商店 / 图鉴 / 克制表 / 结算） ========== -->
+  <div id="modal-overlay" class="modal-overlay hidden">
+    <div id="modal-box" class="modal-box glass-panel">
+      <div class="modal-header">
+        <h2 id="modal-title" class="modal-title"></h2>
+        <button id="modal-close" class="modal-close" aria-label="关闭">×</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>
